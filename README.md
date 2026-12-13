@@ -73,11 +73,30 @@ A dispatch claim is written before the request is handed to the provider, so a c
 
 The remedy is provider-side: pass `hold.requestId` as the provider's own idempotency key, and a recovery process can ask the provider what became of it instead of guessing. Erring toward "possibly billed" is deliberate: a stranded reservation is recoverable, and silently handing back budget that was really spent is not. `openHolds()` is the reconciliation queue, and it spans **every** period — a hold retained on 31 March would otherwise vanish at midnight.
 
+## Feeding it real provider usage
+
+`TokenCounts.input` is the total input, with cached tokens as a subset of it. Providers do not agree on that. Anthropic's `input_tokens` leaves out `cache_read_input_tokens` and `cache_creation_input_tokens`; OpenAI's `prompt_tokens` and Responses `input_tokens` include the cached tokens. Mapping an Anthropic block field by field either throws (`cachedInput cannot exceed input`) or, if you drop the cache fields, leaves most of the prompt unbilled.
+
+`tokensFromUsage` takes the usage block, or the whole response, and returns counts ready to price:
+
+```ts
+import { tokensFromUsage } from 'llm-usage-meter';
+
+await meter.meter('acme', estimate, async () => {
+  const res = await anthropic.messages.create(params);
+  return { value: res, tokens: tokensFromUsage(res).tokens };
+});
+```
+
+It recognizes Anthropic Messages, OpenAI Chat Completions, OpenAI Responses, and Vercel AI SDK usage (`inputTokens`/`outputTokens`/`cachedInputTokens`, or the older `promptTokens`/`completionTokens`). Pass `{ shape }` to skip detection. The result also carries `shape` and `cacheWriteInput`.
+
+Known limit: cache-write tokens are priced at the normal input rate. `ModelRate` has no cache-write rate yet, so a provider that charges a premium for cache writes is under-counted by that premium. `cacheWriteInput` is returned so you can see how many tokens that affects.
+
 ## Test
 
 ```bash
 npm install
-npm test   # 101 tests: integer money, DST boundaries, concurrency, crash recovery
+npm test   # 110 tests: integer money, DST boundaries, concurrency, crash recovery
 ```
 
 ## License

@@ -44,6 +44,7 @@ import {
 } from './pricing.js';
 
 export * from './pricing.js';
+export * from './adapters.js';
 
 export class UsageError extends Error {
   constructor(
